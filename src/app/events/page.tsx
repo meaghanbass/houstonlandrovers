@@ -2,14 +2,54 @@ import type { Metadata } from "next";
 import EventCard from "@/components/EventCard/EventCard";
 import InviteForm from "@/components/InviteForm/InviteForm";
 import RegistrationButtonModal from "@/components/RegistrationButtonModal/RegistrationButtonModal";
-import { events } from "@/data/events";
+import { events, type Event } from "@/data/events";
 
 export const metadata: Metadata = {
   title: "Events | Houston Land Rovers",
   description: "Upcoming meets, drives, and events for Houston Land Rovers.",
 };
 
+// Recompute upcoming/past on each request so the split updates without redeploying.
+export const dynamic = "force-dynamic";
+
+const HOUSTON_TZ = "America/Chicago";
+
+/** Calendar date string YYYY-MM-DD in the given timezone. */
+function calendarDateInTimeZone(date: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+function isUpcoming(event: Event, todayKey: string): boolean {
+  // Parse at noon UTC so timezone conversion never shifts the calendar day.
+  const cleanedDate = event.date.replace(/(\d+)(st|nd|rd|th)/i, "$1");
+  const eventDate = new Date(`${cleanedDate} 12:00:00 GMT`);
+  if (Number.isNaN(eventDate.getTime())) return true;
+  const eventKey = calendarDateInTimeZone(eventDate, HOUSTON_TZ);
+  return eventKey >= todayKey;
+}
+
+function EventList({ items }: { items: Event[] }) {
+  return (
+    <ul className="mt-4">
+      {items.map((event) => (
+        <li key={event.calendarSlug}>
+          <EventCard {...event} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export default function EventsPage() {
+  const todayKey = calendarDateInTimeZone(new Date(), HOUSTON_TZ);
+  const upcomingEvents = events.filter((event) => isUpcoming(event, todayKey));
+  const pastEvents = events.filter((event) => !isUpcoming(event, todayKey));
+
   return (
     <div className="mx-auto max-w-4xl px-6 pb-16 pt-24 md:px-10 md:pt-48">
       <div className="text-center text-balance">
@@ -39,13 +79,13 @@ export default function EventsPage() {
 
       <h3 className="mt-8">Upcoming Events</h3>
 
-      <ul className="mt-4">
-        {events.map((event, i) => (
-          <li key={i}>
-            <EventCard {...event} />
-          </li>
-        ))}
-      </ul>
+      <EventList items={upcomingEvents} />
+
+      <hr className="my-10 border-gray-300" />
+
+      <h3 className="mt-8">Past Events</h3>
+
+      <EventList items={pastEvents} />
 
       <InviteForm />
     </div>

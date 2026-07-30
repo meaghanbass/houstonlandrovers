@@ -5,12 +5,14 @@ import RegistrationButtonModal from "@/components/RegistrationButtonModal/Regist
 export default function Home() {
   return (
     <>
-      <section className="max-w-8xl mx-auto px-6 py-[50px] md:px-9 md:py-[90px]">
+      <section className="max-w-8xl mx-auto px-6 py-12.5 md:px-9 md:py-22.5">
         <AnimateInView direction="up" fade>
           <h1>
             Houston
             <br className="min-[1366px]:hidden" />
-            <span className="light text-[#7C7C7C]">LandRovers</span>
+            <span className="light text-(--keswick-green-dark)/90">
+              LandRovers
+            </span>
           </h1>
         </AnimateInView>
 
