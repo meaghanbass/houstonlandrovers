@@ -72,7 +72,7 @@ const Header = ({ showEventsAlert }: { showEventsAlert: boolean }) => {
         useLightBrand ? "bg-transparent" : "bg-background"
       }`}
     >
-      <div className="flex max-w-8xl mx-auto items-center justify-between p-6 md:p-9">
+      <div className="flex max-w-8xl mx-auto items-center justify-between px-6 py-2 md:px-9 md:py-4">
         <Link
           href="/"
           className="flex shrink-0 items-center"

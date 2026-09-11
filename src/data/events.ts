@@ -19,9 +19,9 @@ export const events: Event[] = [
       "Join us for a morning of coffee and camaraderie at a local coffee shop. We'll have a chance to chat, share stories, and get to know each other. This is a great opportunity to meet other Land Rover owners and enthusiasts in the Houston area.",
   },
   {
-    calendarSlug: "coffee-rovers-august-29",
+    calendarSlug: "coffee-rovers-september-26",
     title: "☕️ Coffee & Rovers",
-    date: "August 29th 2026",
+    date: "September 26th 2026",
     time: "10:00 AM",
     location: "Tiny's Milk & Cookies - West U",
     address: "3636 Rice Boulevard, Houston, TX 77005",
@@ -30,9 +30,9 @@ export const events: Event[] = [
       "Join us for a morning of coffee and camaraderie at a local coffee shop. We'll have a chance to chat, share stories, and get to know each other. This is a great opportunity to meet other Land Rover owners and enthusiasts in the Houston area.",
   },
   {
-    calendarSlug: "coffee-rovers-september-19",
+    calendarSlug: "coffee-rovers-october-24",
     title: "☕️ Coffee & Rovers",
-    date: "September 19th 2026",
+    date: "October 24th 2026",
     time: "10:00 AM",
     location: "Campesino Coffee",
     address: "2602 Waugh Dr, Houston, TX 77006",
