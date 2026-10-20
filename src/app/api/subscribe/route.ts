@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { upsertAndSubscribeProfile } from "@/lib/klaviyo";
-import type { KlaviyoSubscribePayload } from "@/lib/klaviyoTypes";
+import { syncResendSubmission } from "@/lib/resend";
+import type { SubmissionPayload } from "@/lib/submission";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function POST(request: Request) {
-  let body: Partial<KlaviyoSubscribePayload>;
+  let body: Partial<SubmissionPayload>;
 
   try {
     body = await request.json();
@@ -30,23 +30,25 @@ export async function POST(request: Request) {
     );
   }
 
+  const submission: SubmissionPayload = {
+    email,
+    source,
+    firstName: typeof body.firstName === "string" ? body.firstName : undefined,
+    lastName: typeof body.lastName === "string" ? body.lastName : undefined,
+    city: typeof body.city === "string" ? body.city : undefined,
+    vehicle: typeof body.vehicle === "string" ? body.vehicle : undefined,
+    instagram: typeof body.instagram === "string" ? body.instagram : undefined,
+    message: typeof body.message === "string" ? body.message : undefined,
+  };
+
   try {
-    await upsertAndSubscribeProfile({
-      email,
-      source,
-      firstName: typeof body.firstName === "string" ? body.firstName : undefined,
-      lastName: typeof body.lastName === "string" ? body.lastName : undefined,
-      city: typeof body.city === "string" ? body.city : undefined,
-      vehicle: typeof body.vehicle === "string" ? body.vehicle : undefined,
-      instagram: typeof body.instagram === "string" ? body.instagram : undefined,
-      message: typeof body.message === "string" ? body.message : undefined,
-    });
+    await syncResendSubmission(submission);
 
     return NextResponse.json({ ok: true });
   } catch (err) {
-    console.error("[klaviyo/subscribe]", err);
+    console.error("[subscribe]", err);
     return NextResponse.json(
-      { error: "Failed to subscribe profile in Klaviyo." },
+      { error: "Failed to save this submission." },
       { status: 502 }
     );
   }

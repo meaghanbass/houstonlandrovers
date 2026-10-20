@@ -56,7 +56,7 @@ export default function EventsPage() {
         <h1>Events</h1>
 
         <p className="mt-4">
-          We&apos;re currently planning some events for Summer/Fall 2026.
+          We&apos;re currently planning some events for Fall/Winter 2026.
         </p>
 
         <p className="mt-4">

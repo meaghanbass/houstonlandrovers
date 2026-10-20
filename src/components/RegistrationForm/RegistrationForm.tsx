@@ -1,11 +1,9 @@
 "use client";
 
-import { useForm } from "@formspree/react";
-import type { SubmissionError } from "@formspree/core";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Button from "@/components/Button/Button";
 import Input, { fieldErrorClass } from "@/components/Input/Input";
-import { subscribeToKlaviyoClient } from "@/lib/subscribeToKlaviyoClient";
+import { saveSubmission } from "@/lib/submission";
 
 type RegistrationFields = {
   firstName: string;
@@ -15,15 +13,6 @@ type RegistrationFields = {
   vehicle: string;
   instagram?: string;
 };
-
-const FIELD_NAMES: (keyof RegistrationFields)[] = [
-  "firstName",
-  "lastName",
-  "email",
-  "city",
-  "vehicle",
-  "instagram",
-];
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -45,6 +34,8 @@ const REQUIRED_FIELD_STATE: Record<RequiredName, string> = {
   vehicle: "",
 };
 
+type SubmitState = "idle" | "submitting" | "succeeded" | "failed";
+
 function requiredFieldsComplete(v: Record<RequiredName, string>) {
   return (
     v.firstName.trim() &&
@@ -54,29 +45,6 @@ function requiredFieldsComplete(v: Record<RequiredName, string>) {
     v.city.trim() &&
     v.vehicle.trim()
   );
-}
-
-function fieldMessages(
-  errors: SubmissionError<RegistrationFields> | null | undefined,
-  field: keyof RegistrationFields
-) {
-  if (!errors) return null;
-  const list = errors.getFieldErrors(field);
-  if (!list?.length) return null;
-  return list.map((e) => e.message).join(", ");
-}
-
-function formMessages(
-  errors: SubmissionError<RegistrationFields> | null | undefined
-) {
-  if (!errors) return [];
-  return errors.getFormErrors();
-}
-
-function hasServerFieldError(
-  errors: SubmissionError<RegistrationFields> | null | undefined
-) {
-  return FIELD_NAMES.some((f) => fieldMessages(errors, f));
 }
 
 type RegistrationFormProps = {
@@ -89,21 +57,21 @@ const RegistrationForm = ({
   className = "",
 }: RegistrationFormProps) => {
   const pid = (name: string) => (idPrefix ? `${idPrefix}${name}` : name);
-  const [state, handleSubmit] = useForm<RegistrationFields>("meerpbnj");
   const [clientErrors, setClientErrors] = useState<
     Partial<Record<keyof RegistrationFields, string>>
   >({});
+  const [formError, setFormError] = useState("");
+  const [submitState, setSubmitState] = useState<SubmitState>("idle");
   const [requiredValues, setRequiredValues] = useState<
     Record<RequiredName, string>
   >(() => ({ ...REQUIRED_FIELD_STATE }));
   const formWrapRef = useRef<HTMLDivElement>(null);
 
-  const canSubmit = requiredFieldsComplete(requiredValues) && !state.submitting;
+  const canSubmit =
+    requiredFieldsComplete(requiredValues) && submitState !== "submitting";
 
   const hasAnyError =
-    Object.keys(clientErrors).length > 0 ||
-    formMessages(state.errors).length > 0 ||
-    hasServerFieldError(state.errors);
+    Object.keys(clientErrors).length > 0 || formError.length > 0;
 
   useEffect(() => {
     if (!hasAnyError) return;
@@ -111,9 +79,9 @@ const RegistrationForm = ({
       behavior: "smooth",
       block: "center",
     });
-  }, [hasAnyError, clientErrors, state.errors]);
+  }, [hasAnyError, clientErrors, formError]);
 
-  if (state.succeeded) {
+  if (submitState === "succeeded") {
     return (
       <p className="pr-6">
         Glad to have you with us! You&apos;ll be the first to know about
@@ -144,25 +112,37 @@ const RegistrationForm = ({
       next.vehicle = "Please tell us about your vehicle (make, model, year).";
 
     setClientErrors(next);
-    if (Object.keys(next).length > 0) return;
+    if (Object.keys(next).length > 0) {
+      setFormError("");
+      return;
+    }
 
     setClientErrors({});
-    void subscribeToKlaviyoClient({
-      email,
-      firstName,
-      lastName,
-      city,
-      vehicle,
-      instagram: instagram || undefined,
-      source: "registration",
-    });
-    await handleSubmit(e);
+    setFormError("");
+    setSubmitState("submitting");
+
+    try {
+      await saveSubmission({
+        email,
+        firstName,
+        lastName,
+        city,
+        vehicle,
+        instagram: instagram || undefined,
+        source: "registration",
+      });
+      setSubmitState("succeeded");
+    } catch (error) {
+      setSubmitState("failed");
+      setFormError(
+        error instanceof Error
+          ? error.message
+          : "We couldn't complete your registration. Please try again."
+      );
+    }
   }
 
-  const formLevel = formMessages(state.errors);
-
-  const err = (name: keyof RegistrationFields) =>
-    clientErrors[name] || fieldMessages(state.errors, name);
+  const err = (name: keyof RegistrationFields) => clientErrors[name];
 
   return (
     <div ref={formWrapRef} className={className}>
@@ -190,11 +170,11 @@ const RegistrationForm = ({
         }}
         className="flex flex-col gap-4"
       >
-        {formLevel.length > 0 && (
+        {formError ? (
           <div className={`${fieldErrorClass} mb-4`} role="alert">
-            {formLevel.map((errItem) => errItem.message).join(" ")}
+            {formError}
           </div>
-        )}
+        ) : null}
 
         <div className="grid grid-cols-2 gap-3 sm:gap-4">
           <Input
@@ -265,12 +245,12 @@ const RegistrationForm = ({
           type="submit"
           disabled={!canSubmit}
           title={
-            state.submitting || canSubmit
+            submitState === "submitting" || canSubmit
               ? undefined
               : "Complete all required fields to submit"
           }
         >
-          {state.submitting ? "Sending…" : "Submit"}
+          {submitState === "submitting" ? "Sending…" : "Submit"}
         </Button>
       </form>
     </div>

@@ -35,7 +35,7 @@ export default function InviteForm() {
     mixpanel.track("Events Invite Submit");
 
     try {
-      const response = await fetch("/api/klaviyo/invite", {
+      const response = await fetch("/api/invite", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ email: inviteeEmail, website }),

@@ -1,10 +1,9 @@
 "use client";
 
-import { useForm } from "@formspree/react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Button from "@/components/Button/Button";
 import Input, { fieldErrorClass } from "@/components/Input/Input";
-import { subscribeToKlaviyoClient } from "@/lib/subscribeToKlaviyoClient";
+import { saveSubmission } from "@/lib/submission";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -12,6 +11,8 @@ type ContactFields = {
   email: string;
   message: string;
 };
+
+type SubmitState = "idle" | "submitting" | "succeeded" | "failed";
 
 function contactFormComplete(email: string, message: string) {
   return (
@@ -31,24 +32,19 @@ export default function ContactForm({
   className = "",
 }: ContactFormProps) {
   const pid = (name: string) => (idPrefix ? `${idPrefix}${name}` : name);
-  const [state, handleSubmit] = useForm<ContactFields>("xpqykkgb");
   const [clientErrors, setClientErrors] = useState<
     Partial<Record<keyof ContactFields, string>>
   >({});
+  const [formError, setFormError] = useState("");
+  const [submitState, setSubmitState] = useState<SubmitState>("idle");
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
   const formWrapRef = useRef<HTMLDivElement>(null);
 
-  const canSubmit = contactFormComplete(email, message) && !state.submitting;
+  const canSubmit =
+    contactFormComplete(email, message) && submitState !== "submitting";
 
-  const errors = state.errors;
-
-  const hasAnyError =
-    Object.keys(clientErrors).length > 0 ||
-    (errors &&
-      (errors.getFormErrors().length > 0 ||
-        (errors.getFieldErrors("email")?.length ?? 0) > 0 ||
-        (errors.getFieldErrors("message")?.length ?? 0) > 0));
+  const hasAnyError = Object.keys(clientErrors).length > 0 || formError.length > 0;
 
   useEffect(() => {
     if (!hasAnyError) return;
@@ -56,9 +52,9 @@ export default function ContactForm({
       behavior: "smooth",
       block: "center",
     });
-  }, [hasAnyError, clientErrors, state.errors]);
+  }, [hasAnyError, clientErrors, formError]);
 
-  if (state.succeeded) {
+  if (submitState === "succeeded") {
     return (
       <p className="text-lg font-medium text-neutral-800">
         Thanks — we&apos;ve received your message and will get back to you soon.
@@ -80,27 +76,31 @@ export default function ContactForm({
     if (!msg) next.message = "Please enter a message.";
 
     setClientErrors(next);
-    if (Object.keys(next).length > 0) return;
+    if (Object.keys(next).length > 0) {
+      setFormError("");
+      return;
+    }
 
     setClientErrors({});
-    void subscribeToKlaviyoClient({
-      email: em,
-      message: msg,
-      source: "contact",
-    });
-    await handleSubmit(e);
+    setFormError("");
+    setSubmitState("submitting");
+
+    try {
+      await saveSubmission({
+        email: em,
+        message: msg,
+        source: "contact",
+      });
+      setSubmitState("succeeded");
+    } catch (error) {
+      setSubmitState("failed");
+      setFormError(
+        error instanceof Error
+          ? error.message
+          : "We couldn't send your message. Please try again."
+      );
+    }
   }
-
-  const formLevel =
-    errors
-      ?.getFormErrors()
-      .map((x) => x.message)
-      .join(" ") || "";
-
-  const errEmail =
-    clientErrors.email || errors?.getFieldErrors("email")?.[0]?.message;
-  const errMessage =
-    clientErrors.message || errors?.getFieldErrors("message")?.[0]?.message;
 
   return (
     <div ref={formWrapRef} className={className}>
@@ -109,11 +109,9 @@ export default function ContactForm({
       </h3>
 
       <form noValidate onSubmit={onSubmit} className="flex flex-col gap-4">
-        <input type="hidden" name="_subject" value="HLR — Contact form" />
-
-        {formLevel ? (
+        {formError ? (
           <div className={`${fieldErrorClass} mb-2`} role="alert">
-            {formLevel}
+            {formError}
           </div>
         ) : null}
 
@@ -126,7 +124,7 @@ export default function ContactForm({
           required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          error={errEmail}
+          error={clientErrors.email}
         />
 
         <Input
@@ -138,19 +136,19 @@ export default function ContactForm({
           required
           value={message}
           onChange={(e) => setMessage(e.target.value)}
-          error={errMessage}
+          error={clientErrors.message}
         />
 
         <Button
           type="submit"
           disabled={!canSubmit}
           title={
-            state.submitting || canSubmit
+            submitState === "submitting" || canSubmit
               ? undefined
               : "Enter a valid email and message to submit"
           }
         >
-          {state.submitting ? "Sending…" : "Submit"}
+          {submitState === "submitting" ? "Sending…" : "Submit"}
         </Button>
       </form>
     </div>

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createInviteEvent } from "@/lib/klaviyo";
+import { sendMemberInviteEvent } from "@/lib/resend";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_EMAIL_LENGTH = 254;
@@ -97,14 +97,11 @@ export async function POST(request: Request) {
   }
 
   try {
-    await createInviteEvent({
-      email,
-      registrationUrl: registrationUrl(request),
-    });
+    await sendMemberInviteEvent(email, registrationUrl(request));
 
     return NextResponse.json({ ok: true });
   } catch (error) {
-    console.error("[klaviyo/invite]", error);
+    console.error("[invite]", error);
     return NextResponse.json(
       { error: "We couldn't send the invitation. Please try again." },
       { status: 502 }

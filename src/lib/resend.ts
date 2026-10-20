@@ -1,0 +1,270 @@
+import type { SubmissionPayload } from "@/lib/submission";
+
+const RESEND_API_BASE = "https://api.resend.com";
+const MEMBER_SIGNUP_EVENT = "member-signup";
+const MEMBER_INVITE_EVENT = "member-invite";
+
+type ResendErrorBody = {
+  message?: string;
+  name?: string;
+};
+
+function resendApiKey() {
+  const apiKey = process.env.RESEND_API_KEY;
+
+  if (!apiKey) {
+    throw new Error("Missing RESEND_API_KEY environment variable.");
+  }
+
+  return apiKey;
+}
+
+function resendHeaders(apiKey: string) {
+  return {
+    Authorization: `Bearer ${apiKey}`,
+    accept: "application/json",
+    "content-type": "application/json",
+  };
+}
+
+async function readResendError(res: Response) {
+  try {
+    const body = (await res.json()) as ResendErrorBody;
+    return body.message || JSON.stringify(body);
+  } catch {
+    return await res.text().catch(() => res.statusText);
+  }
+}
+
+function contactAlreadyExists(status: number, message: string) {
+  return status === 409 || /already exists/i.test(message);
+}
+
+async function ensureStringProperty(apiKey: string, key: string) {
+  const res = await fetch(`${RESEND_API_BASE}/contact-properties`, {
+    method: "POST",
+    headers: resendHeaders(apiKey),
+    body: JSON.stringify({ key, type: "string" }),
+  });
+
+  if (res.ok) return;
+
+  const message = await readResendError(res);
+  if (contactAlreadyExists(res.status, message)) return;
+
+  throw new Error(
+    `Resend create-contact-property failed (${res.status}): ${message}`
+  );
+}
+
+async function updateContactProperties(
+  apiKey: string,
+  email: string,
+  properties: Record<string, string>
+) {
+  const res = await fetch(contactUrl(email), {
+    method: "PATCH",
+    headers: resendHeaders(apiKey),
+    body: JSON.stringify({ properties }),
+  });
+
+  if (!res.ok) {
+    throw new Error(
+      `Resend update-contact failed (${res.status}): ${await readResendError(res)}`
+    );
+  }
+}
+
+function contactUrl(email: string) {
+  return `${RESEND_API_BASE}/contacts/${encodeURIComponent(email)}`;
+}
+
+function registrationFields(payload: SubmissionPayload) {
+  const fields: Record<string, unknown> = { unsubscribed: false };
+  if (payload.firstName?.trim()) fields.first_name = payload.firstName.trim();
+  if (payload.lastName?.trim()) fields.last_name = payload.lastName.trim();
+  return fields;
+}
+
+async function addRegistrationToSegment(
+  apiKey: string,
+  email: string,
+  segmentId: string
+) {
+  const res = await fetch(
+    `${contactUrl(email)}/segments/${encodeURIComponent(segmentId)}`,
+    {
+      method: "POST",
+      headers: resendHeaders(apiKey),
+    }
+  );
+
+  if (res.ok) return;
+
+  const message = await readResendError(res);
+  if (contactAlreadyExists(res.status, message)) return;
+
+  throw new Error(
+    `Resend add-to-segment failed (${res.status}): ${message}`
+  );
+}
+
+async function updateRegistrationContact(
+  apiKey: string,
+  email: string,
+  payload: SubmissionPayload
+) {
+  const res = await fetch(contactUrl(email), {
+    method: "PATCH",
+    headers: resendHeaders(apiKey),
+    body: JSON.stringify(registrationFields(payload)),
+  });
+
+  if (!res.ok) {
+    throw new Error(
+      `Resend update-contact failed (${res.status}): ${await readResendError(res)}`
+    );
+  }
+}
+
+/**
+ * Save a form submission as a Resend contact.
+ *
+ * Membership registrations are subscribed and added to RESEND_SEGMENT_ID when
+ * that variable is set. Contact-form submissions store the message on the
+ * contact.
+ */
+export async function upsertResendContact(payload: SubmissionPayload) {
+  const apiKey = resendApiKey();
+  const email = payload.email.trim().toLowerCase();
+  const segmentId = process.env.RESEND_SEGMENT_ID?.trim() ?? "";
+  const isRegistration = payload.source === "registration";
+  const contactMessage = payload.message?.trim() ?? "";
+
+  if (!isRegistration && contactMessage) {
+    await ensureStringProperty(apiKey, "contact_message");
+  }
+
+  const existing = await fetch(contactUrl(email), {
+    headers: resendHeaders(apiKey),
+  });
+
+  if (existing.ok) {
+    await existing.body?.cancel();
+    if (!isRegistration) {
+      if (contactMessage) {
+        await updateContactProperties(apiKey, email, {
+          contact_message: contactMessage,
+        });
+      }
+      return;
+    }
+    await updateRegistrationContact(apiKey, email, payload);
+    if (segmentId) await addRegistrationToSegment(apiKey, email, segmentId);
+    return;
+  }
+
+  const existingMessage = await readResendError(existing);
+  if (existing.status !== 404) {
+    throw new Error(
+      `Resend get-contact failed (${existing.status}): ${existingMessage}`
+    );
+  }
+
+  const body: Record<string, unknown> = { email };
+  if (isRegistration) {
+    Object.assign(body, registrationFields(payload));
+    if (segmentId) body.segments = [{ id: segmentId }];
+  } else if (contactMessage) {
+    body.properties = { contact_message: contactMessage };
+  }
+
+  const created = await fetch(`${RESEND_API_BASE}/contacts`, {
+    method: "POST",
+    headers: resendHeaders(apiKey),
+    body: JSON.stringify(body),
+  });
+
+  if (created.ok) return;
+
+  const createdMessage = await readResendError(created);
+  if (!contactAlreadyExists(created.status, createdMessage)) {
+    throw new Error(
+      `Resend create-contact failed (${created.status}): ${createdMessage}`
+    );
+  }
+
+  if (!isRegistration) {
+    if (contactMessage) {
+      await updateContactProperties(apiKey, email, {
+        contact_message: contactMessage,
+      });
+    }
+    return;
+  }
+  await updateRegistrationContact(apiKey, email, payload);
+  if (segmentId) await addRegistrationToSegment(apiKey, email, segmentId);
+}
+
+function memberSignupPayload(payload: SubmissionPayload) {
+  const eventPayload: Record<string, string> = {};
+  if (payload.firstName?.trim()) eventPayload.firstName = payload.firstName.trim();
+  if (payload.lastName?.trim()) eventPayload.lastName = payload.lastName.trim();
+  if (payload.city?.trim()) eventPayload.city = payload.city.trim();
+  if (payload.vehicle?.trim()) eventPayload.vehicle = payload.vehicle.trim();
+  if (payload.instagram?.trim()) eventPayload.instagram = payload.instagram.trim();
+  return eventPayload;
+}
+
+async function sendResendEvent(
+  event: string,
+  email: string,
+  payload: Record<string, string>
+) {
+  const apiKey = resendApiKey();
+  const res = await fetch(`${RESEND_API_BASE}/events/send`, {
+    method: "POST",
+    headers: resendHeaders(apiKey),
+    body: JSON.stringify({
+      event,
+      email: email.trim().toLowerCase(),
+      payload,
+    }),
+  });
+
+  if (!res.ok) {
+    throw new Error(
+      `Resend send-event failed (${res.status}): ${await readResendError(res)}`
+    );
+  }
+
+  await res.body?.cancel();
+}
+
+/** Fire the Resend automation trigger for a membership registration. */
+export async function sendMemberSignupEvent(payload: SubmissionPayload) {
+  await sendResendEvent(
+    MEMBER_SIGNUP_EVENT,
+    payload.email,
+    memberSignupPayload(payload)
+  );
+}
+
+/**
+ * Fire the Resend automation trigger for an events-page invitation.
+ * The invitee is not added to the broadcast segment.
+ */
+export async function sendMemberInviteEvent(
+  email: string,
+  registrationUrl: string
+) {
+  await sendResendEvent(MEMBER_INVITE_EVENT, email, { registrationUrl });
+}
+
+/** Save the submission, then trigger member-signup for registrations. */
+export async function syncResendSubmission(payload: SubmissionPayload) {
+  await upsertResendContact(payload);
+  if (payload.source === "registration") {
+    await sendMemberSignupEvent(payload);
+  }
+}
