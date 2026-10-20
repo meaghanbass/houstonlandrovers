@@ -16,8 +16,12 @@ in the deployment:
 ```bash
 RESEND_API_KEY=re_...
 RESEND_SEGMENT_ID=...
+NOTIFY_EMAIL=you@example.com
 NEXT_PUBLIC_SITE_URL=https://houstonlandrovers.com
 ```
+
+`NOTIFY_EMAIL` receives a notification for every contact, membership, and
+invite submission. Reply goes to the address entered on the form.
 
 `RESEND_API_KEY` stays server-only. Membership registrations are subscribed,
 and when `RESEND_SEGMENT_ID` is set they are added to that segment for

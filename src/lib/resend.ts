@@ -3,6 +3,7 @@ import type { SubmissionPayload } from "@/lib/submission";
 const RESEND_API_BASE = "https://api.resend.com";
 const MEMBER_SIGNUP_EVENT = "member-signup";
 const MEMBER_INVITE_EVENT = "member-invite";
+const NOTIFY_FROM = "Houston Land Rovers <notifications@houstonlandrovers.com>";
 
 type ResendErrorBody = {
   message?: string;
@@ -70,7 +71,9 @@ async function updateContactProperties(
 
   if (!res.ok) {
     throw new Error(
-      `Resend update-contact failed (${res.status}): ${await readResendError(res)}`
+      `Resend update-contact failed (${res.status}): ${await readResendError(
+        res
+      )}`
     );
   }
 }
@@ -104,9 +107,7 @@ async function addRegistrationToSegment(
   const message = await readResendError(res);
   if (contactAlreadyExists(res.status, message)) return;
 
-  throw new Error(
-    `Resend add-to-segment failed (${res.status}): ${message}`
-  );
+  throw new Error(`Resend add-to-segment failed (${res.status}): ${message}`);
 }
 
 async function updateRegistrationContact(
@@ -122,7 +123,9 @@ async function updateRegistrationContact(
 
   if (!res.ok) {
     throw new Error(
-      `Resend update-contact failed (${res.status}): ${await readResendError(res)}`
+      `Resend update-contact failed (${res.status}): ${await readResendError(
+        res
+      )}`
     );
   }
 }
@@ -245,12 +248,115 @@ export async function upsertResendContact(payload: SubmissionPayload) {
 
 function memberSignupPayload(payload: SubmissionPayload) {
   const eventPayload: Record<string, string> = {};
-  if (payload.firstName?.trim()) eventPayload.firstName = payload.firstName.trim();
+  if (payload.firstName?.trim())
+    eventPayload.firstName = payload.firstName.trim();
   if (payload.lastName?.trim()) eventPayload.lastName = payload.lastName.trim();
   if (payload.city?.trim()) eventPayload.city = payload.city.trim();
   if (payload.vehicle?.trim()) eventPayload.vehicle = payload.vehicle.trim();
-  if (payload.instagram?.trim()) eventPayload.instagram = payload.instagram.trim();
+  if (payload.instagram?.trim())
+    eventPayload.instagram = payload.instagram.trim();
   return eventPayload;
+}
+
+function notifyAddress() {
+  const to = process.env.NOTIFY_EMAIL?.trim();
+  if (!to) {
+    throw new Error("Missing NOTIFY_EMAIL environment variable.");
+  }
+  return to;
+}
+
+function singleLine(value: string) {
+  return value.replace(/[\r\n]+/g, " ").trim();
+}
+
+async function sendOwnerEmail({
+  subject,
+  text,
+  replyTo,
+}: {
+  subject: string;
+  text: string;
+  replyTo?: string;
+}) {
+  const apiKey = resendApiKey();
+  const body: Record<string, unknown> = {
+    from: NOTIFY_FROM,
+    to: [notifyAddress()],
+    subject: singleLine(subject),
+    text,
+  };
+  if (replyTo) body.reply_to = singleLine(replyTo);
+
+  const res = await fetch(`${RESEND_API_BASE}/emails`, {
+    method: "POST",
+    headers: resendHeaders(apiKey),
+    body: JSON.stringify(body),
+  });
+
+  if (!res.ok) {
+    throw new Error(
+      `Resend send-email failed (${res.status}): ${await readResendError(res)}`
+    );
+  }
+
+  await res.body?.cancel();
+}
+
+/** Email the site owner when a contact or membership form is submitted. */
+export async function sendSubmissionNotification(payload: SubmissionPayload) {
+  const email = payload.email.trim();
+
+  if (payload.source === "registration") {
+    const name = [payload.firstName, payload.lastName]
+      .map((part) => part?.trim())
+      .filter(Boolean)
+      .join(" ");
+    await sendOwnerEmail({
+      subject: `New member: ${name || email}`,
+      replyTo: email,
+      text: [
+        "A new member registered on Houston Land Rovers.",
+        "",
+        `Name: ${name || "—"}`,
+        `Email: ${email}`,
+        `City: ${payload.city?.trim() || "—"}`,
+        `Vehicle: ${payload.vehicle?.trim() || "—"}`,
+        `Instagram: ${payload.instagram?.trim() || "—"}`,
+      ].join("\n"),
+    });
+    return;
+  }
+
+  await sendOwnerEmail({
+    subject: `New contact message from ${email}`,
+    replyTo: email,
+    text: [
+      "Someone sent a message from the Houston Land Rovers contact form.",
+      "",
+      `Email: ${email}`,
+      "",
+      payload.message?.trim() || "",
+    ].join("\n"),
+  });
+}
+
+/** Email the site owner when the events-page invite form is submitted. */
+export async function sendInviteNotification(
+  email: string,
+  registrationUrl: string
+) {
+  const invitee = email.trim();
+  await sendOwnerEmail({
+    subject: `New invitation for ${invitee}`,
+    replyTo: invitee,
+    text: [
+      "Someone requested an invitation from the events page.",
+      "",
+      `Invitee: ${invitee}`,
+      `Registration link: ${registrationUrl}`,
+    ].join("\n"),
+  });
 }
 
 async function sendResendEvent(
@@ -298,15 +404,14 @@ export async function sendMemberInviteEvent(
   await sendResendEvent(MEMBER_INVITE_EVENT, email, { registrationUrl });
 }
 
-/** Save the submission. Membership also sends member-signup at the same time. */
+/** Save the submission, notify the owner, and send member-signup for registrations. */
 export async function syncResendSubmission(payload: SubmissionPayload) {
+  const tasks = [
+    upsertResendContact(payload),
+    sendSubmissionNotification(payload),
+  ];
   if (payload.source === "registration") {
-    await Promise.all([
-      upsertResendContact(payload),
-      sendMemberSignupEvent(payload),
-    ]);
-    return;
+    tasks.push(sendMemberSignupEvent(payload));
   }
-
-  await upsertResendContact(payload);
+  await Promise.all(tasks);
 }

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { sendMemberInviteEvent } from "@/lib/resend";
+import { sendInviteNotification, sendMemberInviteEvent } from "@/lib/resend";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_EMAIL_LENGTH = 254;
@@ -97,7 +97,11 @@ export async function POST(request: Request) {
   }
 
   try {
-    await sendMemberInviteEvent(email, registrationUrl(request));
+    const inviteRegistrationUrl = registrationUrl(request);
+    await Promise.all([
+      sendMemberInviteEvent(email, inviteRegistrationUrl),
+      sendInviteNotification(email, inviteRegistrationUrl),
+    ]);
 
     return NextResponse.json({ ok: true });
   } catch (error) {
