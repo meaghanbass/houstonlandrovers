@@ -128,6 +128,48 @@ async function updateRegistrationContact(
 }
 
 /**
+ * Create a subscribed member in one request. A repeat signup updates the
+ * existing contact and segment membership in parallel.
+ */
+async function upsertRegistrationContact(
+  apiKey: string,
+  email: string,
+  segmentId: string,
+  payload: SubmissionPayload
+) {
+  const body: Record<string, unknown> = {
+    email,
+    ...registrationFields(payload),
+  };
+  if (segmentId) body.segments = [{ id: segmentId }];
+
+  const created = await fetch(`${RESEND_API_BASE}/contacts`, {
+    method: "POST",
+    headers: resendHeaders(apiKey),
+    body: JSON.stringify(body),
+  });
+
+  if (created.ok) {
+    await created.body?.cancel();
+    return;
+  }
+
+  const createdMessage = await readResendError(created);
+  if (!contactAlreadyExists(created.status, createdMessage)) {
+    throw new Error(
+      `Resend create-contact failed (${created.status}): ${createdMessage}`
+    );
+  }
+
+  await Promise.all([
+    updateRegistrationContact(apiKey, email, payload),
+    segmentId
+      ? addRegistrationToSegment(apiKey, email, segmentId)
+      : Promise.resolve(),
+  ]);
+}
+
+/**
  * Save a form submission as a Resend contact.
  *
  * Membership registrations are subscribed and added to RESEND_SEGMENT_ID when
@@ -137,11 +179,19 @@ async function updateRegistrationContact(
 export async function upsertResendContact(payload: SubmissionPayload) {
   const apiKey = resendApiKey();
   const email = payload.email.trim().toLowerCase();
-  const segmentId = process.env.RESEND_SEGMENT_ID?.trim() ?? "";
-  const isRegistration = payload.source === "registration";
-  const contactMessage = payload.message?.trim() ?? "";
 
-  if (!isRegistration && contactMessage) {
+  if (payload.source === "registration") {
+    await upsertRegistrationContact(
+      apiKey,
+      email,
+      process.env.RESEND_SEGMENT_ID?.trim() ?? "",
+      payload
+    );
+    return;
+  }
+
+  const contactMessage = payload.message?.trim() ?? "";
+  if (contactMessage) {
     await ensureStringProperty(apiKey, "contact_message");
   }
 
@@ -151,16 +201,11 @@ export async function upsertResendContact(payload: SubmissionPayload) {
 
   if (existing.ok) {
     await existing.body?.cancel();
-    if (!isRegistration) {
-      if (contactMessage) {
-        await updateContactProperties(apiKey, email, {
-          contact_message: contactMessage,
-        });
-      }
-      return;
+    if (contactMessage) {
+      await updateContactProperties(apiKey, email, {
+        contact_message: contactMessage,
+      });
     }
-    await updateRegistrationContact(apiKey, email, payload);
-    if (segmentId) await addRegistrationToSegment(apiKey, email, segmentId);
     return;
   }
 
@@ -171,18 +216,15 @@ export async function upsertResendContact(payload: SubmissionPayload) {
     );
   }
 
-  const body: Record<string, unknown> = { email };
-  if (isRegistration) {
-    Object.assign(body, registrationFields(payload));
-    if (segmentId) body.segments = [{ id: segmentId }];
-  } else if (contactMessage) {
-    body.properties = { contact_message: contactMessage };
-  }
-
   const created = await fetch(`${RESEND_API_BASE}/contacts`, {
     method: "POST",
     headers: resendHeaders(apiKey),
-    body: JSON.stringify(body),
+    body: JSON.stringify({
+      email,
+      ...(contactMessage
+        ? { properties: { contact_message: contactMessage } }
+        : {}),
+    }),
   });
 
   if (created.ok) return;
@@ -194,16 +236,11 @@ export async function upsertResendContact(payload: SubmissionPayload) {
     );
   }
 
-  if (!isRegistration) {
-    if (contactMessage) {
-      await updateContactProperties(apiKey, email, {
-        contact_message: contactMessage,
-      });
-    }
-    return;
+  if (contactMessage) {
+    await updateContactProperties(apiKey, email, {
+      contact_message: contactMessage,
+    });
   }
-  await updateRegistrationContact(apiKey, email, payload);
-  if (segmentId) await addRegistrationToSegment(apiKey, email, segmentId);
 }
 
 function memberSignupPayload(payload: SubmissionPayload) {
@@ -261,10 +298,15 @@ export async function sendMemberInviteEvent(
   await sendResendEvent(MEMBER_INVITE_EVENT, email, { registrationUrl });
 }
 
-/** Save the submission, then trigger member-signup for registrations. */
+/** Save the submission. Membership also sends member-signup at the same time. */
 export async function syncResendSubmission(payload: SubmissionPayload) {
-  await upsertResendContact(payload);
   if (payload.source === "registration") {
-    await sendMemberSignupEvent(payload);
+    await Promise.all([
+      upsertResendContact(payload),
+      sendMemberSignupEvent(payload),
+    ]);
+    return;
   }
+
+  await upsertResendContact(payload);
 }
