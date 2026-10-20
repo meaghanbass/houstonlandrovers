@@ -42,20 +42,32 @@ function contactAlreadyExists(status: number, message: string) {
 }
 
 async function ensureStringProperty(apiKey: string, key: string) {
+  if (ensuredPropertyKeys.has(key)) return;
+
   const res = await fetch(`${RESEND_API_BASE}/contact-properties`, {
     method: "POST",
     headers: resendHeaders(apiKey),
     body: JSON.stringify({ key, type: "string" }),
   });
 
-  if (res.ok) return;
+  if (res.ok) {
+    ensuredPropertyKeys.add(key);
+    return;
+  }
 
   const message = await readResendError(res);
-  if (contactAlreadyExists(res.status, message)) return;
+  if (contactAlreadyExists(res.status, message)) {
+    ensuredPropertyKeys.add(key);
+    return;
+  }
 
   throw new Error(
     `Resend create-contact-property failed (${res.status}): ${message}`
   );
+}
+
+async function ensureStringProperties(apiKey: string, keys: readonly string[]) {
+  await Promise.all(keys.map((key) => ensureStringProperty(apiKey, key)));
 }
 
 async function updateContactProperties(
@@ -82,8 +94,23 @@ function contactUrl(email: string) {
   return `${RESEND_API_BASE}/contacts/${encodeURIComponent(email)}`;
 }
 
+const REGISTRATION_PROPERTY_KEYS = ["city", "vehicle", "instagram"] as const;
+
+const ensuredPropertyKeys = new Set<string>();
+
+function registrationProperties(payload: SubmissionPayload) {
+  const properties: Record<string, string> = {};
+  if (payload.city?.trim()) properties.city = payload.city.trim();
+  if (payload.vehicle?.trim()) properties.vehicle = payload.vehicle.trim();
+  if (payload.instagram?.trim()) properties.instagram = payload.instagram.trim();
+  return properties;
+}
+
 function registrationFields(payload: SubmissionPayload) {
-  const fields: Record<string, unknown> = { unsubscribed: false };
+  const fields: Record<string, unknown> = {
+    unsubscribed: false,
+    properties: registrationProperties(payload),
+  };
   if (payload.firstName?.trim()) fields.first_name = payload.firstName.trim();
   if (payload.lastName?.trim()) fields.last_name = payload.lastName.trim();
   return fields;
@@ -140,6 +167,8 @@ async function upsertRegistrationContact(
   segmentId: string,
   payload: SubmissionPayload
 ) {
+  await ensureStringProperties(apiKey, REGISTRATION_PROPERTY_KEYS);
+
   const body: Record<string, unknown> = {
     email,
     ...registrationFields(payload),

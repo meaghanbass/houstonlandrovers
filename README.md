@@ -25,7 +25,8 @@ invite submission. Reply goes to the address entered on the form.
 
 `RESEND_API_KEY` stays server-only. Membership registrations are subscribed,
 and when `RESEND_SEGMENT_ID` is set they are added to that segment for
-Broadcasts. Each membership registration sends the `member-signup` event.
+Broadcasts. The contact stores first name, last name, city, vehicle, and
+Instagram. Each membership registration sends the `member-signup` event.
 Contact-form submissions are saved as contacts, with the message stored in
 the `contact_message` property.
 
