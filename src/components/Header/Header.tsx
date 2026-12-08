@@ -11,6 +11,7 @@ import Logo from "@/components/Logo/Logo";
 
 const navLinks = [
   { href: "/events/", label: "Events", showAlert: true },
+  { href: "/shop/", label: "Shop", showAlert: false },
   { href: "/owner-resources/", label: "Owner Resources", showAlert: false },
 ] as const;
 
@@ -80,7 +81,7 @@ const Header = ({ showEventsAlert }: { showEventsAlert: boolean }) => {
         >
           <Logo
             theme={useLightBrand ? "white" : "black"}
-            className="w-[160px] md:w-[200px]"
+            className="w-40 md:w-50"
           />
         </Link>
 
