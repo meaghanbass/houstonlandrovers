@@ -65,6 +65,8 @@ const Header = ({ showEventsAlert }: { showEventsAlert: boolean }) => {
 
   const isHeaderFixed = false;
 
+  if (pathname.startsWith("/admin")) return null;
+
   return (
     <header
       className={`${

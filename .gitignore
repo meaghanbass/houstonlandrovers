@@ -42,3 +42,7 @@ next-env.d.ts
 .env*.local
 
 certificates
+
+# Local admin event store. Production uses Vercel Blob.
+/data/events.json
+/data/events.json.tmp

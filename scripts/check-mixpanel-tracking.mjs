@@ -32,6 +32,8 @@ function walkDir(dir) {
       if (entry.name === "node_modules" || entry.name === ".next") continue;
       files.push(...walkDir(full));
     } else if (/\.(tsx|jsx)$/.test(entry.name)) {
+      // The admin is private and is not part of public-site analytics.
+      if (full.includes(`${path.sep}admin${path.sep}`)) continue;
       files.push(full);
     }
   }

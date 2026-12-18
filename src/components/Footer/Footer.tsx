@@ -2,6 +2,7 @@
 
 import mixpanel from "mixpanel-browser";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 
 const footerLinks = [
   { href: "/", label: "Home" },
@@ -11,6 +12,9 @@ const footerLinks = [
 ] as const;
 
 const Footer = () => {
+  const pathname = usePathname();
+  if (pathname.startsWith("/admin")) return null;
+
   return (
     <footer className="flex flex-col gap-8 max-w-8xl mx-6 md:mx-9 2xl:mx-auto items-start justify-between bg-black text-white rounded-[20px] md:rounded-[40px] p-6 my-6 md:flex-row md:items-center md:p-9 md:my-9">
       <div>

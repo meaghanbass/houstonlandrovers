@@ -4,6 +4,8 @@ export type Event = Omit<EventCardProps, "calendarSlug" | "title" | "date"> & {
   calendarSlug: string;
   title: string;
   date: string;
+  /** Drafts stay off the public site. Missing means published. */
+  published?: boolean;
 };
 
 export const events: Event[] = [

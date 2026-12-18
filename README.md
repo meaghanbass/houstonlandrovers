@@ -40,6 +40,28 @@ memory, also add a distributed rate-limit rule for `POST /api/invite` in the
 deployment firewall before launch. A CAPTCHA such as Cloudflare Turnstile is
 recommended if abuse becomes an issue.
 
+## Admin
+
+`/admin` is a private page for adding events and emailing registered members.
+It is not linked from the public site. Set a password of at least 8 characters
+locally and in the Vercel project:
+
+```bash
+HLR_ADMIN_PASSWORD=a-long-password-you-choose
+```
+
+Events added in admin are stored in a private Vercel Blob. In the Vercel
+project, open Storage, create a Blob store, and connect it to this project.
+That sets `BLOB_READ_WRITE_TOKEN`. Until that token exists, the live site keeps
+showing the events in `src/data/events.ts` and the admin cannot save new ones.
+Locally, without the token, saves go to `data/events.json`, which is gitignored.
+
+"Email members" sends one Resend broadcast to `RESEND_SEGMENT_ID` — the people
+who registered. Each send asks you to review it first. An event email includes
+that event. "Email upcoming" puts every published upcoming event in one email.
+A written email is just the subject and message you type. "Send test" delivers that same preview to one address you
+type, and does not email the member list.
+
 ## Site resources
 
 Land Rover media images: https://media.landrover.com/en/images
